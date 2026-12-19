@@ -40,6 +40,7 @@ import {
 } from './audio.js';
 
 export const DEFAULT_BASE_PATH = '/wallpaper-engine';
+export { CORS_HEADERS };
 
 function jsonResponse(body, status = 200) {
 	return new Response(JSON.stringify(body), {
@@ -104,6 +105,21 @@ async function serveMedia(media, request) {
 			'x-liquid-glass-mtime': String(media.mtime)
 		}
 	});
+}
+
+const CORS_HEADERS = {
+	'access-control-allow-origin': '*',
+	'access-control-allow-methods': 'GET, POST, OPTIONS',
+	'access-control-allow-headers': 'content-type',
+	'access-control-expose-headers': 'content-range, accept-ranges, content-length, content-type, x-wwgl-name'
+};
+
+/** Add CORS headers to a Fetch Response (needed when a web page on another origin, e.g. GitHub Pages, calls the local host). */
+function withCors(response) {
+	if (!response) return response;
+	const headers = new Headers(response.headers);
+	for (const [name, value] of Object.entries(CORS_HEADERS)) headers.set(name, value);
+	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 const plain = (status, text) =>
@@ -358,6 +374,33 @@ export function wallpaperHostRoutes(options = {}) {
 		path: `${base}/audio/stop`,
 		resource: async () => jsonResponse(stopSpectrum())
 	});
+
+	// Browser pages on another origin (for example https://shuoweifu.github.io/
+	// dsh-wallpaper-engine/) may call this local host directly. Add CORS headers
+	// to every response and answer OPTIONS preflights (POST /we/apply uses JSON).
+	for (const route of routes) {
+		if (typeof route.resource === 'function') {
+			const resource = route.resource;
+			route.resource = async (request) => {
+				if (String(request.method || 'GET').toUpperCase() === 'OPTIONS') {
+					return new Response(null, { status: 204, headers: CORS_HEADERS });
+				}
+				return withCors(await resource(request));
+			};
+		}
+		if (typeof route.handler === 'function') {
+			const handler = route.handler;
+			route.handler = async (req, res) => {
+				for (const [name, value] of Object.entries(CORS_HEADERS)) res.setHeader(name, value);
+				if (String(req.method || 'GET').toUpperCase() === 'OPTIONS') {
+					res.writeHead(204, CORS_HEADERS);
+					res.end();
+					return;
+				}
+				return handler(req, res);
+			};
+		}
+	}
 
 	return routes;
 }

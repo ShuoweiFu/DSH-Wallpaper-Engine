@@ -75,6 +75,16 @@ const state = await weState();
 console.log(state.installed, state.current?.title, state.items.length);
 ```
 
+### 浏览器直连本地宿主（CORS）
+
+所有路由都返回 `Access-Control-Allow-Origin: *` 并应答 `OPTIONS` 预检（`POST /we/apply` 为 JSON body）。因此像 <https://shuoweifu.github.io/dsh-wallpaper-engine/#/demo> 这样的 HTTPS 页面可以直接请求 `http://127.0.0.1:8787/wallpaper-engine`：浏览器把回环地址视为潜在可信来源，允许从 HTTPS 页面访问 localhost，但需要宿主显式给出 CORS 头。
+
+```bash
+cd DSH-Wallpaper-Engine
+npm run host     # http://127.0.0.1:8787/wallpaper-engine
+# 然后在 demo 的「连接本机 Wallpaper Engine」里保持默认地址并点连接
+```
+
 ### 2. 独立宿主示例
 
 ```bash
