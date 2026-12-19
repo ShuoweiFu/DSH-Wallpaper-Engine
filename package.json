@@ -1,0 +1,60 @@
+{
+  "name": "dsh-wallpaper-engine",
+  "version": "1.0.0",
+  "description": "Wallpaper engine core extracted from DSH-Theme-Engine: Steam / Wallpaper Engine library bridge, video / web / scene project handling, opaque-origin web wallpaper sandbox, WebWallGL scene package reader and WebGL2 renderer, media streaming, audio loopback and read-only elysia395 compatibility.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./src/host/wallpaper-engine.js",
+  "exports": {
+    ".": "./src/host/wallpaper-engine.js",
+    "./routes": "./src/host/routes.js",
+    "./host/wallpaper-engine": "./src/host/wallpaper-engine.js",
+    "./host/wallpaper": "./src/host/wallpaper.js",
+    "./host/web-frame": "./src/host/web-frame.js",
+    "./host/webwallgl": "./src/host/webwallgl.js",
+    "./host/elysia-compat": "./src/host/elysia-compat.js",
+    "./host/audio": "./src/host/audio.js",
+    "./client/we-client": "./src/client/we-client.js",
+    "./client/wwgl-codec": "./src/client/wwgl-codec.js",
+    "./client/wwgl-shader": "./src/client/wwgl-shader.js",
+    "./client/wwgl-scene": "./src/client/wwgl-scene.js",
+    "./client/wwgl-particle": "./src/client/wwgl-particle.js",
+    "./client/wwgl-render": "./src/client/wwgl-render.js",
+    "./client/wwgl-player": "./src/client/wwgl-player.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "examples",
+    "docs",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check src/host/routes.js && node --check src/host/wallpaper-engine.js && node --check examples/server.mjs",
+    "host": "node examples/server.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "wallpaper-engine",
+    "webwallgl",
+    "steam-workshop",
+    "scene-pkg",
+    "web-wallpaper"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShuoweiFu/DSH-Wallpaper-Engine.git"
+  },
+  "homepage": "https://shuoweifu.github.io/dsh-wallpaper-engine/",
+  "bugs": {
+    "url": "https://github.com/ShuoweiFu/DSH-Wallpaper-Engine/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

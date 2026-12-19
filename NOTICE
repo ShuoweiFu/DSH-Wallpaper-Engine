@@ -1,0 +1,35 @@
+DSH Wallpaper Engine
+Copyright 2026 DSH Wallpaper Engine contributors
+
+This repository extracts the wallpaper-engine core from DSH Theme Engine
+(https://github.com/ShuoweiFu/DSH-Theme-Engine), Copyright 2026 DSH Theme Engine
+contributors, licensed under the Apache License, Version 2.0.
+
+Extracted modules and their origin in DSH-Theme-Engine:
+  src/host/wallpaper-engine.js  <- host/wallpaper-engine.js
+  src/host/wallpaper.js         <- host/wallpaper.js
+  src/host/web-frame.js         <- host/web-frame.js
+  src/host/webwallgl.js         <- host/webwallgl.js
+  src/host/elysia-compat.js     <- host/elysia-compat.js
+  src/host/audio.js             <- host/audio.js
+  src/host/run.js               <- host/run.js
+  src/host/scripts.js           <- host/scripts.js
+  src/host/paths.js             <- host/paths.js
+  src/host/routes.js            <- index.js wallpaper-engine route blocks
+  src/client/wwgl-codec.js      <- client/src/17-wwgl-codec.js
+  src/client/wwgl-shader.js     <- client/src/18-wwgl-shader.js
+  src/client/wwgl-scene.js      <- client/src/19-wwgl-scene.js
+  src/client/wwgl-particle.js   <- client/src/20-wwgl-particle.js
+  src/client/wwgl-render.js     <- client/src/20-wwgl-render.js
+  src/client/wwgl-player.js     <- client/src/21-wwgl-player.js
+  tests/wallpaper.test.mjs      <- tests/wallpaper.test.mjs
+  tests/wwgl.test.mjs           <- tests/wwgl.test.mjs (adapted to the extracted layout)
+
+Optional external helper: the 128-bin spectrum route expects an `lg-audio.exe`
+next to `bin/` when used inside a host that ships it. No binary is bundled in
+this repository.
+
+elysia395/dsh-wallpaper-engine is a separate project (MIT License,
+https://github.com/elysia395/dsh-wallpaper-engine). This repository contains no
+code from that project; host/elysia-compat.js only reads its config.json
+read-only when the plugin is installed alongside.
