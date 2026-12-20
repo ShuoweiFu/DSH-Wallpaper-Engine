@@ -14,7 +14,7 @@
  * helpers it uses (`detectWallpaper`, `readWallpaperEngine`, `streamFile`,
  * `mimeOf`) live in `./wallpaper.js`.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 
 import {
 	STEAM_APP_ID,
@@ -38,6 +38,17 @@ import {
 	stopSpectrum,
 	streamSpectrum
 } from './audio.js';
+import { CAPTURE_IMAGE_PATH } from './paths.js';
+import {
+	captureDesktop,
+	captureStats,
+	ensureCaptureHelper,
+	helperAlive,
+	startStreaming,
+	stopStreaming,
+	streamDropCount,
+	streamIsLive
+} from './capture.js';
 
 export const DEFAULT_BASE_PATH = '/wallpaper-engine';
 export { CORS_HEADERS };
@@ -137,6 +148,32 @@ const plain = (status, text) =>
  *
  * @param {{ basePath?: string }} [options]
  */
+let captureStreamRequest = null;
+
+/** Start (or reuse) the resident WGC live stream that feeds /capture/frame.jpg. */
+async function ensureDesktopStream(behind = true) {
+	if (process.platform !== 'win32') return { ok: false, error: 'WGC capture is Windows-only' };
+	if (!(await ensureCaptureHelper())) {
+		return { ok: false, error: captureStats.error || 'lg-capture.exe missing' };
+	}
+	if (captureStats.streaming && !helperAlive()) captureStats.streaming = false;
+	if (captureStats.streaming) return { ok: true };
+	if (Date.now() < (captureStats.streamCooldownUntil || 0)) {
+		return { ok: false, error: captureStats.error || 'WGC stream cooling down' };
+	}
+	if (!captureStreamRequest) {
+		captureStreamRequest = (async () => {
+			try {
+				return await startStreaming(8, behind);
+			} finally {
+				captureStreamRequest = null;
+			}
+		})();
+	}
+	const ok = await captureStreamRequest;
+	return ok ? { ok: true } : { ok: false, error: captureStats.error || 'WGC stream start failed' };
+}
+
 export function wallpaperHostRoutes(options = {}) {
 	const base = String(options.basePath || DEFAULT_BASE_PATH).replace(/\/+$/, '');
 	const routes = [];
@@ -344,6 +381,96 @@ export function wallpaperHostRoutes(options = {}) {
 				return await serveWebFile(relative, url.searchParams);
 			} catch (error) {
 				return plain(500, `web wallpaper failed: ${String(error instanceof Error ? error.message : error)}`);
+			}
+		}
+	});
+
+	// ── WGC live desktop capture (windows behind the window透出) ───────────
+	routes.push({
+		kind: 'exact',
+		path: `${base}/capture/state`,
+		resource: async (request) => {
+			try {
+				const url = new URL(request.url, 'http://127.0.0.1');
+				const behind = url.searchParams.get('behind') !== '0';
+				const stream = await ensureDesktopStream(behind).catch((error) => ({
+					ok: false,
+					error: String(error instanceof Error ? error.message : error)
+				}));
+				let frameBytes = 0;
+				try {
+					frameBytes = (await stat(CAPTURE_IMAGE_PATH)).size;
+				} catch {
+					frameBytes = 0;
+				}
+				return jsonResponse({
+					ok: true,
+					platform: process.platform,
+					streamOk: stream.ok,
+					streamError: stream.ok ? '' : stream.error || '',
+					available: frameBytes > 1000 || Boolean(captureStats.info),
+					frame: frameBytes > 1000,
+					frameBytes,
+					frameUrl: `${base}/capture/frame.jpg?behind=${behind ? 1 : 0}`,
+					streaming: captureStats.streaming === true,
+					live: streamIsLive(),
+					fps: captureStats.fps || 0,
+					frames: captureStats.frames || 0,
+					dropped: streamDropCount(),
+					width: captureStats.info?.width || 0,
+					height: captureStats.info?.height || 0,
+					appsBehind: captureStats.info?.appsBehind === true,
+					engine: captureStats.engine || '',
+					error: captureStats.error || '',
+					helperState: captureStats.helper || ''
+				});
+			} catch (error) {
+				return jsonResponse({ ok: false, error: String(error instanceof Error ? error.message : error) }, 500);
+			}
+		}
+	});
+
+	routes.push({
+		kind: 'exact',
+		path: `${base}/capture/frame.jpg`,
+		resource: async (request) => {
+			try {
+				const url = new URL(request.url, 'http://127.0.0.1');
+				const behind = url.searchParams.get('behind') !== '0';
+				const stream = await ensureDesktopStream(behind).catch(() => ({ ok: false }));
+				// First frame after a fresh stream start can arrive a bit later; give
+				// the resident helper a short window before trying an on-demand capture.
+				if (!captureStats.info) {
+					for (let attempt = 0; attempt < 20 && !captureStats.info; attempt += 1) {
+						await new Promise((resolve) => setTimeout(resolve, 100));
+					}
+				}
+				if (!captureStats.info && !stream.ok) await captureDesktop(behind).catch(() => false);
+				const data = await readFile(CAPTURE_IMAGE_PATH);
+				return new Response(new Uint8Array(data), {
+					headers: {
+						'content-type': 'image/jpeg',
+						'content-length': String(data.length),
+						'cache-control': 'no-store',
+						'x-capture-engine': captureStats.engine || '',
+						'x-capture-size': captureStats.info ? `${captureStats.info.width}x${captureStats.info.height}` : ''
+					}
+				});
+			} catch (error) {
+				return plain(404, `capture frame unavailable: ${String(error instanceof Error ? error.message : error)}`);
+			}
+		}
+	});
+
+	routes.push({
+		kind: 'exact',
+		path: `${base}/capture/stop`,
+		resource: async () => {
+			try {
+				if (captureStats.streaming) await stopStreaming();
+				return jsonResponse({ ok: true, streaming: captureStats.streaming === true });
+			} catch (error) {
+				return jsonResponse({ ok: false, error: String(error instanceof Error ? error.message : error) }, 500);
 			}
 		}
 	});

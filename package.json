@@ -14,6 +14,7 @@
     "./host/webwallgl": "./src/host/webwallgl.js",
     "./host/elysia-compat": "./src/host/elysia-compat.js",
     "./host/audio": "./src/host/audio.js",
+    "./host/capture": "./src/host/capture.js",
     "./client/we-client": "./src/client/we-client.js",
     "./client/wwgl-codec": "./src/client/wwgl-codec.js",
     "./client/wwgl-shader": "./src/client/wwgl-shader.js",
@@ -27,6 +28,8 @@
   "files": [
     "src",
     "examples",
+    "bin",
+    "tools",
     "docs",
     "README.md",
     "README.en.md",

@@ -91,4 +91,7 @@ server.listen(port, '127.0.0.1', () => {
 	console.log('  GET  /web-logs          sandboxed page logs');
 	console.log('  GET  /audio, /audio/loopback, /audio/spectrum, /audio/stream, /audio/stop');
 	console.log('  GET  /elysia            read-only elysia395 compatibility snapshot');
+	console.log('  GET  /capture/state     start/query WGC live desktop capture (lg-capture.exe)');
+	console.log('  GET  /capture/frame.jpg latest WGC desktop frame (windows behind the window)');
+	console.log('  GET  /capture/stop      stop the WGC capture stream');
 });

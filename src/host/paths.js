@@ -26,6 +26,6 @@ export const STAGE_IMAGE_PATH = join(CACHE_DIR, 'wallpaper.stage.jpg');
 
 
 /** Directory of this bundle (host/ is one level below the package root). */
-export const BUNDLE_ROOT = fileURLToPath(new URL('..', import.meta.url));
+export const BUNDLE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** Bundled native capture helper (source: tools/capture/lg-capture.cpp). */
 export const CAPTURE_EXE = join(BUNDLE_ROOT, 'bin', 'lg-capture.exe');

@@ -59,6 +59,8 @@ src/
 │  ├─ elysia-compat.js      只读 elysia395 配置快照与分组归一化
 │  ├─ audio.js              Electron loopback + 128-bin 频谱推送（lg-audio.exe 为可选外部助手）
 │  ├─ routes.js             壁纸宿主路由表 wallpaperHostRoutes() / registerWallpaperHost()
+│  ├─ capture.js            WGC 实时捕获 helper（lg-capture.exe --serve，复制自 DSH host/helper.js）
+│  └─ paths.js / scripts.js 缓存路径与 PowerShell 回退脚本
 │  ├─ run.js / scripts.js / paths.js   进程与系统探测辅助（从 Theme Engine 原样提取）
 ├─ client/
 │  ├─ wwgl-codec.js         LZ4、WE TEX 容器、DXT/图像解码
@@ -71,6 +73,8 @@ src/
 │  └─ we-client.js          宿主路由的轻量 fetch 客户端
 examples/
 └─ server.mjs               独立 Node 宿主示例（实现与 DSH webServer 相同的 register 契约）
+bin/lg-capture.exe          WGC（Windows Graphics Capture）捕获器（与 DSH 插件同一份二进制）
+tools/capture/lg-capture.cpp 捕获器源码（完整协议与构建参数见文件头注释）
 tests/                      node:test 单元测试（库解析 / 着色器翻译 / 包读取 / 路由 / elysia 归一化）
 docs/
 └─ DIFFERENCES.md           与 elysia395/dsh-wallpaper-engine 的详细区别
@@ -161,8 +165,11 @@ curl http://127.0.0.1:8787/wallpaper-engine/we
 | `${base}/audio/spectrum` | GET | 启动 128-bin 频谱助手并返回状态 |
 | `${base}/audio/stream` | GET (SSE) | 推送 128 段频谱帧（空闲时发 `event: idle` 心跳） |
 | `${base}/audio/stop` | GET | 停止频谱助手 |
+| `${base}/capture/state` | GET | 启动 / 查询 WGC 实时桌面捕获流（`lg-capture.exe --serve`，默认 8 fps），返回流状态、帧尺寸与引擎 |
+| `${base}/capture/frame.jpg` | GET | 最新一帧 WGC 合成 JPEG（桌面 + 位于窗口下层的其他窗口，`Cache-Control: no-store`） |
+| `${base}/capture/stop` | GET | 停止 WGC 捕获流 |
 
-> 桌面捕获输出路由（`/liquid-glass/wallpaper`）依赖 DSH Theme Engine 的抓屏助手与液态玻璃渲染器，不在本仓库范围内；`src/host/wallpaper.js` 保留了它用到的 `detectWallpaper` / `readWallpaperEngine` / `streamFile` / `mimeOf` 辅助函数。
+> `/capture/*` 提供与 DSH 插件相同的 Windows Graphics Capture 实时帧（复制自 DSH-Theme-Engine 的 `host/helper.js` 与 `tools/capture/lg-capture.cpp` / `bin/lg-capture.exe`），供 liquid-glass-js 等页面把本机桌面透出为玻璃背景；仅 Windows 可用，失败时 `/capture/state` 会返回 `streamOk:false` 与错误原因。DSH 插件里把壁纸中枢与抓屏合成为 `/liquid-glass/wallpaper` 的路由仍留在 DSH Theme Engine；`src/host/wallpaper.js` 保留了它用到的 `detectWallpaper` / `readWallpaperEngine` / `streamFile` / `mimeOf` 辅助函数。
 
 ## 三种壁纸的处理方式
 
@@ -217,6 +224,7 @@ npm run check
 | `src/host/webwallgl.js` | `host/webwallgl.js` |
 | `src/host/elysia-compat.js` | `host/elysia-compat.js` |
 | `src/host/audio.js` | `host/audio.js` |
+| `src/host/capture.js` + `bin/lg-capture.exe` + `tools/capture/lg-capture.cpp` | `host/helper.js`、`host/paths.js`、`bin/lg-capture.exe`、`tools/capture/lg-capture.cpp` |
 | `src/host/run.js` / `scripts.js` / `paths.js` | `host/run.js` / `scripts.js` / `paths.js` |
 | `src/host/routes.js` | `index.js` 中 `/liquid-glass/we*`、`/wwgl/*`、`/fs`、`/media`、`/web*`、`/audio*` 路由块（Fetch 风格路由表 + POST 处理器） |
 | `src/client/wwgl-codec.js` | `client/src/17-wwgl-codec.js` |
@@ -231,7 +239,8 @@ npm run check
 ## 已知边界
 
 - 库扫描、`config.json` 解析与 `wallpaper64.exe` 切换依赖 Windows + 已安装 Wallpaper Engine；没有 Steam / WE 时所有探测返回空数据而不是抛出。
-- `audio.js` 的 128-bin 频谱路径需要 DSH 侧打包的 `bin/lg-audio.exe`（本仓库未包含二进制）；缺失时 `/audio/spectrum` 返回错误状态，Electron loopback 路径仍可用（当宿主进程能加载 Electron 时）。
+- `audio.js` 的 128-bin 频谱路径需要 DSH 侧打包的 `bin/lg-audio.exe`（本仓库未包含该二进制）；缺失时 `/audio/spectrum` 返回错误状态，Electron loopback 路径仍可用（当宿主进程能加载 Electron 时）。
+- `/capture/*` 的 WGC 捕获器 `bin/lg-capture.exe` 已随仓库提供，但仅支持 Windows 10 1903+ 且需要宿主进程运行在用户桌面会话中；首次捕获会短暂建立 WGC 会话。
 - 本仓库未包含 DSH 插件声明文件（`cordis.patch.yml`、`package.json` 的 `dsh` 字段）与完整设置 UI；它提供的是引擎核心与路由，可嵌入 DSH Theme Engine 或你自己的插件。
 - WebWallGL 场景脚本不是安全沙箱，只应加载来自可信 workshop 场景的内容。
 
