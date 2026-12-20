@@ -165,11 +165,11 @@ curl http://127.0.0.1:8787/wallpaper-engine/we
 | `${base}/audio/spectrum` | GET | 启动 128-bin 频谱助手并返回状态 |
 | `${base}/audio/stream` | GET (SSE) | 推送 128 段频谱帧（空闲时发 `event: idle` 心跳） |
 | `${base}/audio/stop` | GET | 停止频谱助手 |
-| `${base}/capture/state` | GET | 启动 / 查询 WGC 实时桌面捕获流（`lg-capture.exe --serve`，默认 8 fps），返回流状态、帧尺寸与引擎 |
-| `${base}/capture/frame.jpg` | GET | 最新一帧 WGC 合成 JPEG（桌面 + 位于窗口下层的其他窗口，`Cache-Control: no-store`） |
+| `${base}/capture/state?target=` | GET | 启动 / 查询 WGC 实时桌面捕获流（`lg-capture.exe --serve`，默认 8 fps），返回流状态、帧尺寸、引擎与 target。`target` 指定「往哪个窗口下面看」：`foreground`（默认，当前前台窗口，例如显示页面的浏览器）、`auto`（前台 → DeepSeek Harness → 最大窗口）、`dsh`、`hwnd:0x...`、`title:标题子串`、`class:类名` |
+| `${base}/capture/frame.jpg?behind=1&target=` | GET | 最新一帧 WGC 合成 JPEG：桌面 + 位于锚点窗口下方（Z 序更低）的所有可见普通窗口，`Cache-Control: no-store` |
 | `${base}/capture/stop` | GET | 停止 WGC 捕获流 |
 
-> `/capture/*` 提供与 DSH 插件相同的 Windows Graphics Capture 实时帧（复制自 DSH-Theme-Engine 的 `host/helper.js` 与 `tools/capture/lg-capture.cpp` / `bin/lg-capture.exe`），供 liquid-glass-js 等页面把本机桌面透出为玻璃背景；仅 Windows 可用，失败时 `/capture/state` 会返回 `streamOk:false` 与错误原因。DSH 插件里把壁纸中枢与抓屏合成为 `/liquid-glass/wallpaper` 的路由仍留在 DSH Theme Engine；`src/host/wallpaper.js` 保留了它用到的 `detectWallpaper` / `readWallpaperEngine` / `streamFile` / `mimeOf` 辅助函数。
+> `/capture/*` 提供 Windows Graphics Capture 实时帧（`host/helper.js` 与 `lg-capture.cpp` 复制自 DSH-Theme-Engine，并在 `lg-capture.cpp` 上扩展了目标窗口接口：`target` 命令 / 查询参数，合成锚点窗口下方所有可见普通窗口而不再要求与锚点重叠；流协议版本 `wgc-3`）。供 liquid-glass-js 等页面把本机桌面与后面的其他窗口透出为玻璃背景；仅 Windows 可用，失败时 `/capture/state` 会返回 `streamOk:false` 与错误原因。DSH 插件里把壁纸中枢与抓屏合成为 `/liquid-glass/wallpaper` 的路由仍留在 DSH Theme Engine；`src/host/wallpaper.js` 保留了它用到的 `detectWallpaper` / `readWallpaperEngine` / `streamFile` / `mimeOf` 辅助函数。
 
 ## 三种壁纸的处理方式
 
@@ -224,7 +224,7 @@ npm run check
 | `src/host/webwallgl.js` | `host/webwallgl.js` |
 | `src/host/elysia-compat.js` | `host/elysia-compat.js` |
 | `src/host/audio.js` | `host/audio.js` |
-| `src/host/capture.js` + `bin/lg-capture.exe` + `tools/capture/lg-capture.cpp` | `host/helper.js`、`host/paths.js`、`bin/lg-capture.exe`、`tools/capture/lg-capture.cpp` |
+| `src/host/capture.js` + `bin/lg-capture.exe` + `tools/capture/lg-capture.cpp` | `host/helper.js`、`host/paths.js`、`bin/lg-capture.exe`、`tools/capture/lg-capture.cpp`（扩展：`target` 目标窗口接口 + 合成锚点下方全部窗口；`bin/lg-capture.exe` 用 `clang++ -static` 从扩展后的源码重新编译） |
 | `src/host/run.js` / `scripts.js` / `paths.js` | `host/run.js` / `scripts.js` / `paths.js` |
 | `src/host/routes.js` | `index.js` 中 `/liquid-glass/we*`、`/wwgl/*`、`/fs`、`/media`、`/web*`、`/audio*` 路由块（Fetch 风格路由表 + POST 处理器） |
 | `src/client/wwgl-codec.js` | `client/src/17-wwgl-codec.js` |

@@ -29,6 +29,6 @@
 
 ## 明确不做的部分（本仓库）
 
-- 打包 `bin/lg-capture.exe`（Windows Graphics Capture 实时桌面捕获，复制自 DSH 插件）并新增 `/capture/state`、`/capture/frame.jpg`、`/capture/stop` 路由，供 liquid-glass-js 演示站把本机桌面透出为实时玻璃背景；不打包 `bin/lg-audio.exe`，音频频谱助手缺失时优雅降级。DSH 插件里把壁纸中枢与抓屏合成为 `/liquid-glass/wallpaper` 的路由仍不在本仓库。
+- 打包 `bin/lg-capture.exe`（Windows Graphics Capture 实时捕获，复制自 DSH 插件并扩展了目标窗口接口）并新增 `/capture/state`、`/capture/frame.jpg`、`/capture/stop` 路由：支持 `?target=foreground|auto|dsh|title:...|class:...|hwnd:...`，合成桌面 + 锚点窗口（默认当前前台窗口，即浏览器）下方所有可见普通窗口，供 liquid-glass-js 演示站透出窗口下层内容；不打包 `bin/lg-audio.exe`，音频频谱助手缺失时优雅降级。DSH 插件里把壁纸中枢与抓屏合成为 `/liquid-glass/wallpaper` 的路由仍不在本仓库。
 - 不包含 DSH 设置页 React UI（`13-we.js` 的库网格/属性面板逻辑仍保留在 DSH Theme Engine，本仓库提供其调用的宿主路由与 `src/client/we-client.js` 客户端封装）。
 - 不试图替代 elysia395 的完整插件体验；如果你的需求是一键安装、带玻璃与吉祥物的完整 DSH 壁纸插件，elysia395/dsh-wallpaper-engine 是更直接的选择；如果你需要一个可嵌入、可审计、与 Theme Engine 同源的壁纸引擎核心，用本仓库。

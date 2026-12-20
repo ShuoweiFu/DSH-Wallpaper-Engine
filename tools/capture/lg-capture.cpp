@@ -278,6 +278,134 @@ static int indexOfDsh(const std::vector<Win>& list, int& dshIndex) {
   return (int)list.size();
 }
 
+// ---------------------------------------------------------------------------
+// Target-window selection (added for the standalone wallpaper-engine host)
+//
+// The plugin build assumed the only thing worth revealing was what sits under
+// a window titled "DeepSeek Harness". The standalone host serves any browser
+// page, so the window to look *behind* can be chosen per request:
+//
+//   auto / foreground / fg   current foreground window (auto falls back to DSH,
+//                            then the largest visible window)
+//   dsh                      legacy DeepSeek Harness window
+//   hwnd:<0x...|decimal>     an explicit top-level window handle
+//   title:<substring>        first visible window whose title contains it
+//   class:<classname>        first visible window with that Win32 class
+//   <anything else>          treated as a title substring
+// ---------------------------------------------------------------------------
+
+static std::wstring lowerAscii(std::wstring text) {
+  for (wchar_t& ch : text) {
+    if (ch >= L'A' && ch <= L'Z') ch = (wchar_t)(ch - L'A' + L'a');
+  }
+  return text;
+}
+
+static std::wstring trimWs(const std::wstring& text) {
+  size_t begin = text.find_first_not_of(L" \t\r\n");
+  if (begin == std::wstring::npos) return L"";
+  size_t end = text.find_last_not_of(L" \t\r\n");
+  return text.substr(begin, end - begin + 1);
+}
+
+static bool validAnchor(const Win& c) {
+  return c.visible && !IsIconic(c.handle) && !isSkipClass(c.cls) && c.w() > 120 && c.h() > 80 && !c.title.empty();
+}
+
+static int indexOfTarget(const std::vector<Win>& list, const std::wstring& rawSpec, int& anchorIndex) {
+  anchorIndex = -1;
+  std::wstring spec = trimWs(rawSpec);
+  std::wstring lower = lowerAscii(spec);
+  if (lower.empty() || lower == L"auto") {
+    HWND fg = GetForegroundWindow();
+    if (fg) {
+      for (size_t i = 0; i < list.size(); i++) {
+        if ((HWND)list[i].handle == fg) {
+          if (validAnchor(list[i])) {
+            anchorIndex = (int)i;
+            return anchorIndex;
+          }
+          break;
+        }
+      }
+    }
+    indexOfDsh(list, anchorIndex);
+    if (anchorIndex >= 0) return anchorIndex;
+    long long best = 0;
+    for (size_t i = 0; i < list.size(); i++) {
+      const Win& c = list[i];
+      if (!validAnchor(c) || c.cls == L"Progman" || c.cls == L"WorkerW") continue;
+      long long area = (long long)c.w() * c.h();
+      if (area > best) {
+        best = area;
+        anchorIndex = (int)i;
+      }
+    }
+    return anchorIndex;
+  }
+  if (lower == L"foreground" || lower == L"fg") {
+    HWND fg = GetForegroundWindow();
+    if (fg) {
+      for (size_t i = 0; i < list.size(); i++) {
+        if ((HWND)list[i].handle == fg) {
+          anchorIndex = (int)i;
+          return anchorIndex;
+        }
+      }
+    }
+    return anchorIndex;
+  }
+  if (lower == L"dsh") {
+    indexOfDsh(list, anchorIndex);
+    return anchorIndex;
+  }
+  if (lower.rfind(L"hwnd:", 0) == 0) {
+    std::wstring raw = trimWs(spec.substr(5));
+    if (raw.empty()) return anchorIndex;
+    wchar_t* end = nullptr;
+    unsigned long long value = wcstoull(raw.c_str(), &end, 0);
+    if (end == raw.c_str()) return anchorIndex;
+    HWND wanted = (HWND)(uintptr_t)value;
+    for (size_t i = 0; i < list.size(); i++) {
+      if ((HWND)list[i].handle == wanted) {
+        anchorIndex = (int)i;
+        return anchorIndex;
+      }
+    }
+    return anchorIndex;
+  }
+  if (lower.rfind(L"title:", 0) == 0) {
+    std::wstring needle = trimWs(lower.substr(6));
+    if (needle.empty()) return anchorIndex;
+    for (size_t i = 0; i < list.size(); i++) {
+      if (validAnchor(list[i]) && lowerAscii(list[i].title).find(needle) != std::wstring::npos) {
+        anchorIndex = (int)i;
+        return anchorIndex;
+      }
+    }
+    return anchorIndex;
+  }
+  if (lower.rfind(L"class:", 0) == 0) {
+    std::wstring needle = lowerAscii(trimWs(spec.substr(6)));
+    if (needle.empty()) return anchorIndex;
+    for (size_t i = 0; i < list.size(); i++) {
+      if (validAnchor(list[i]) && lowerAscii(list[i].cls) == needle) {
+        anchorIndex = (int)i;
+        return anchorIndex;
+      }
+    }
+    return anchorIndex;
+  }
+  // Bare text behaves like title:<text>.
+  for (size_t i = 0; i < list.size(); i++) {
+    if (validAnchor(list[i]) && lowerAscii(list[i].title).find(lower) != std::wstring::npos) {
+      anchorIndex = (int)i;
+      return anchorIndex;
+    }
+  }
+  return anchorIndex;
+}
+
 static int findProgman(const std::vector<Win>& list) {
   for (size_t i = 0; i < list.size(); i++)
     if (list[i].cls == L"Progman") return (int)i;
@@ -629,6 +757,22 @@ static bool saveJpeg(Gdiplus::Bitmap& canvas, const std::wstring& path, int targ
 
 struct Composer {
   Capture capture;
+  // Window to look behind: auto | foreground | dsh | hwnd:<n> | title:<text> | class:<name>
+  std::mutex targetMutex;
+  std::wstring targetSpec = L"auto";
+
+  void setTarget(const std::wstring& spec) {
+    std::wstring next = trimWs(spec);
+    if (next.empty()) next = L"auto";
+    if (next.size() > 160) next.resize(160);
+    std::lock_guard<std::mutex> lock(targetMutex);
+    targetSpec = std::move(next);
+  }
+
+  std::wstring targetName() {
+    std::lock_guard<std::mutex> lock(targetMutex);
+    return targetSpec;
+  }
 
   struct Frame {
     std::vector<uint8_t> pixels;
@@ -661,8 +805,8 @@ struct Composer {
       for (const Win& w : list) live.push_back((HWND)w.handle);
       capture.prune(live);
     }
-    int dshIndex = -1;
-    indexOfDsh(list, dshIndex);
+    int anchorIndex = -1;
+    indexOfTarget(list, targetName(), anchorIndex);
     int progmanIndex = findProgman(list);
     if (progmanIndex < 0) {
       f.note = "Progman not found";
@@ -705,21 +849,21 @@ struct Composer {
     }
     if (!haveBase) return false;
 
-    if (behind && dshIndex >= 0) {
-      const Win& dsh = list[dshIndex];
-      for (int j = (int)list.size() - 1; j > dshIndex; j--) {
+    if (behind && anchorIndex >= 0) {
+      const Win& anchor = list[anchorIndex];
+      // Composite every visible normal window below the anchor window in
+      // Z-order (not just overlapping ones): the captured frame then looks like
+      // the desktop as it would be seen through a transparent anchor window.
+      for (int j = (int)list.size() - 1; j > anchorIndex; j--) {
         const Win& c = list[j];
         if (!c.visible) continue;
-        if (c.pid == dsh.pid) continue;
-        if (c.title == dsh.title) continue;
+        if (c.pid == anchor.pid) continue;
+        if (c.title == anchor.title) continue;
         if (c.title.find(L"DeepSeek Harness") != std::wstring::npos) continue;
         if (isSkipClass(c.cls)) continue;
         if (c.w() < 80 || c.h() < 50) continue;
         if (c.w() * c.h() < 8000) continue;
         if (IsIconic(c.handle)) continue;
-        int ox = std::max(0, std::min(dsh.x() + dsh.w(), c.x() + c.w()) - std::max(dsh.x(), c.x()));
-        int oy = std::max(0, std::min(dsh.y() + dsh.h(), c.y() + c.h()) - std::max(dsh.y(), c.y()));
-        if ((long long)ox * oy <= 0) continue;
 
         auto* stream = capture.streamFor(c.handle, false);
         std::vector<uint8_t> windowPixels;
@@ -1082,8 +1226,13 @@ int main(int argc, char** argv) {
           const std::string path = rest.substr(s3 + 1);
           engine.start(fps > 0 ? fps : 8, behind, force, utf8ToWide(path));
           answer = nowJson(true, "\"streaming\":true,\"fps\":" + std::to_string(engine.fps.load()) + ",\"behind\":" +
-                                    (engine.behind ? "true" : "false") + ",\"force\":" + (engine.force ? "true" : "false"));
+                                    (engine.behind ? "true" : "false") + ",\"force\":" + (engine.force ? "true" : "false") +
+                                    ",\"target\":\"" + esc(composer->targetName(), 120) + "\"");
         }
+      } else if (command.rfind("target ", 0) == 0) {
+        std::string spec = command.substr(7);
+        composer->setTarget(utf8ToWide(spec));
+        answer = nowJson(true, "\"target\":\"" + esc(composer->targetName(), 120) + "\"");
       } else if (command.rfind("fps ", 0) == 0) {
         // Retune the running engine in place: no session rebuild, no border
         // flash, no dropped frames.
@@ -1094,7 +1243,7 @@ int main(int argc, char** argv) {
         engine.halt();
         answer = nowJson(true, "\"streaming\":false");
       } else if (command == "version") {
-        answer = nowJson(true, "\"version\":\"wgc-2\"");
+        answer = nowJson(true, "\"version\":\"wgc-3\"");
       } else if (command.size() > 2 && (command[0] == '0' || command[0] == '1') && command[1] == ' ') {
         std::lock_guard<std::mutex> lock(engine.busy);
         answer = oneShot(command.substr(2), command[0] == '1');
@@ -1130,7 +1279,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (out == L"version") {
-    emit(nowJson(true, "\"version\":\"wgc-2\""));
+    emit(nowJson(true, "\"version\":\"wgc-3\""));
     return 0;
   }
   std::string answer = composer->compose(out, behind);

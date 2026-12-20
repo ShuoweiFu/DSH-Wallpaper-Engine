@@ -40,10 +40,13 @@ import {
 } from './audio.js';
 import { CAPTURE_IMAGE_PATH } from './paths.js';
 import {
+	DEFAULT_CAPTURE_TARGET,
 	captureDesktop,
 	captureStats,
+	captureTarget,
 	ensureCaptureHelper,
 	helperAlive,
+	setCaptureTarget,
 	startStreaming,
 	stopStreaming,
 	streamDropCount,
@@ -150,28 +153,43 @@ const plain = (status, text) =>
  */
 let captureStreamRequest = null;
 
-/** Start (or reuse) the resident WGC live stream that feeds /capture/frame.jpg. */
-async function ensureDesktopStream(behind = true) {
+/**
+ * Start (or reuse) the resident WGC live stream that feeds /capture/frame.jpg.
+ * @param {boolean} behind composite windows below the anchor window
+ * @param {string} [target] anchor spec: foreground | auto | dsh | hwnd:<n> | title:<text> | class:<name>
+ */
+async function ensureDesktopStream(behind = true, target = DEFAULT_CAPTURE_TARGET) {
+	const spec = String(target ?? '').trim().slice(0, 160) || DEFAULT_CAPTURE_TARGET;
 	if (process.platform !== 'win32') return { ok: false, error: 'WGC capture is Windows-only' };
 	if (!(await ensureCaptureHelper())) {
 		return { ok: false, error: captureStats.error || 'lg-capture.exe missing' };
 	}
 	if (captureStats.streaming && !helperAlive()) captureStats.streaming = false;
-	if (captureStats.streaming) return { ok: true };
+	if (captureStats.streaming) {
+		if (captureTarget() !== spec && !(await setCaptureTarget(spec))) {
+			return { ok: false, error: captureStats.error || 'WGC target switch failed' };
+		}
+		return { ok: true };
+	}
 	if (Date.now() < (captureStats.streamCooldownUntil || 0)) {
 		return { ok: false, error: captureStats.error || 'WGC stream cooling down' };
 	}
 	if (!captureStreamRequest) {
 		captureStreamRequest = (async () => {
 			try {
-				return await startStreaming(8, behind);
+				return await startStreaming(8, behind, spec);
 			} finally {
 				captureStreamRequest = null;
 			}
 		})();
 	}
 	const ok = await captureStreamRequest;
+	if (ok && captureTarget() !== spec) await setCaptureTarget(spec).catch(() => false);
 	return ok ? { ok: true } : { ok: false, error: captureStats.error || 'WGC stream start failed' };
+}
+
+function captureTargetParam(url) {
+	return url.searchParams.get('target') || DEFAULT_CAPTURE_TARGET;
 }
 
 export function wallpaperHostRoutes(options = {}) {
@@ -393,7 +411,8 @@ export function wallpaperHostRoutes(options = {}) {
 			try {
 				const url = new URL(request.url, 'http://127.0.0.1');
 				const behind = url.searchParams.get('behind') !== '0';
-				const stream = await ensureDesktopStream(behind).catch((error) => ({
+				const target = captureTargetParam(url);
+				const stream = await ensureDesktopStream(behind, target).catch((error) => ({
 					ok: false,
 					error: String(error instanceof Error ? error.message : error)
 				}));
@@ -411,7 +430,10 @@ export function wallpaperHostRoutes(options = {}) {
 					available: frameBytes > 1000 || Boolean(captureStats.info),
 					frame: frameBytes > 1000,
 					frameBytes,
-					frameUrl: `${base}/capture/frame.jpg?behind=${behind ? 1 : 0}`,
+					frameUrl: `${base}/capture/frame.jpg?behind=${behind ? 1 : 0}&target=${encodeURIComponent(captureTarget())}`,
+					behind,
+					target: captureTarget(),
+					targetRequested: target,
 					streaming: captureStats.streaming === true,
 					live: streamIsLive(),
 					fps: captureStats.fps || 0,
@@ -437,7 +459,8 @@ export function wallpaperHostRoutes(options = {}) {
 			try {
 				const url = new URL(request.url, 'http://127.0.0.1');
 				const behind = url.searchParams.get('behind') !== '0';
-				const stream = await ensureDesktopStream(behind).catch(() => ({ ok: false }));
+				const target = captureTargetParam(url);
+				const stream = await ensureDesktopStream(behind, target).catch(() => ({ ok: false }));
 				// First frame after a fresh stream start can arrive a bit later; give
 				// the resident helper a short window before trying an on-demand capture.
 				if (!captureStats.info) {

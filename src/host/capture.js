@@ -53,6 +53,8 @@ export const captureStats = {
   lastFallback: '',
   /** Epoch ms of the last fallback. */
   lastFallbackAt: 0,
+  /** Which window the WGC compositor looks behind (see setCaptureTarget). */
+  target: 'foreground',
   /** Consecutive stream failures; drives the exponential backoff. */
   streamFailures: 0,
   /** Epoch ms before which ensureStreaming() must not try again. */
@@ -385,18 +387,70 @@ function acceptStreamFrame(line) {
   });
 }
 
+export const DEFAULT_CAPTURE_TARGET = 'foreground';
+let requestedTarget = DEFAULT_CAPTURE_TARGET;
+
+/** Normalise a target spec: auto | foreground | dsh | hwnd:<n> | title:<text> | class:<name>. */
+function normaliseTarget(target) {
+  const spec = String(target ?? '').trim().slice(0, 160);
+  return spec || DEFAULT_CAPTURE_TARGET;
+}
+
+/** Currently requested anchor-window spec (the last value sent to the helper). */
+export function captureTarget() {
+  return requestedTarget;
+}
+
+/**
+ * Retarget the live compositor without tearing the WGC stream down. The
+ * helper resolves the spec on every captured frame.
+ *   foreground  current foreground window (default; the browser showing the page)
+ *   auto        foreground, else DeepSeek Harness, else the largest window
+ *   dsh         legacy DeepSeek Harness window
+ *   hwnd:<n>    explicit top-level HWND (hex 0x... or decimal)
+ *   title:<s>   first visible window whose title contains <s>
+ *   class:<s>   first visible window with Win32 class <s>
+ */
+export async function setCaptureTarget(target) {
+  const spec = normaliseTarget(target);
+  requestedTarget = spec;
+  captureStats.target = spec;
+  if (!(await ensureCaptureHelper())) return false;
+  const line = await helperCommand(`target ${spec}\n`, 4000);
+  if (!line) return false;
+  try {
+    return JSON.parse(line)?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ask the helper to keep capturing in the background. Frames are pushed on
  * stdout as `{"event":"frame"}` lines and published here immediately, so the
  * served wallpaper stays at the capture frame rate instead of the poll rate.
  * @param {number} fps
  * @param {boolean} behind
+ * @param {string} [target] anchor-window spec, see setCaptureTarget()
  * @returns {Promise<boolean>}
  */
-export async function startStreaming(fps = 8, behind = true) {
+export async function startStreaming(fps = 8, behind = true, target = requestedTarget) {
   if (process.platform !== 'win32') return false;
   if (!(await ensureCaptureHelper())) return false;
   await mkdir(CACHE_DIR, { recursive: true });
+  const spec = normaliseTarget(target);
+  requestedTarget = spec;
+  captureStats.target = spec;
+  const targetLine = await helperCommand(`target ${spec}\n`, 4000);
+  if (!targetLine) return false;
+  try {
+    if (JSON.parse(targetLine)?.ok !== true) {
+      captureStats.error = `target refused: ${String(targetLine).slice(0, 200)}`;
+      return false;
+    }
+  } catch {
+    return false;
+  }
   const line = await helperCommand(`stream ${fps} ${behind ? '1' : '0'} 0 ${STAGE_IMAGE_PATH}\n`, 10_000);
   if (!line) return false;
   try {
