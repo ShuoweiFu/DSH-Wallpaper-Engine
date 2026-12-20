@@ -22,6 +22,31 @@
 | **elysia395 兼容视图（只读）** | 检测同名/壁纸相关兄弟插件（profile manifest 与 `node_modules` 双路径），只读其 `config.json` 并归一化为分组快照；**从不写入** elysia 的任何文件，也不依赖它的内部模块。 |
 | **音频 loopback 与 128 段频谱** | Electron 主进程 `setDisplayMediaRequestHandler` 将 `getDisplayMedia` 请求回答为系统 loopback（或屏幕源 + loopback 音频）；在插件宿主里通过 WASAPI 助手输出 128 bins，经 `text/event-stream` 推送。 |
 
+## 音域回响适配（音频响应网页壁纸）
+
+音域回响是带音频响应与自有明暗开关的网页壁纸（workshop id `3747222633`），完整链路在 `src/client/we-audio.js` 中提供：
+
+1. **垫片**（`host/web-frame.js` 注入的 shim）提供 `wallpaperRegisterAudioListener(cb)` 与 WE 运行时占位；页面注册监听后向父页面发送 `{ __lg: "frame", kind: "audio" }`。
+2. **父页面控制器** `createWebWallpaperBridge(iframe, { baseUrl, onState })` 收到请求后按优先级喂 **128 段频谱**（`postMessage({ __lg: "audio", bins })`）：
+   - 宿主 loopback：探测 `/audio/spectrum` → 读取 `/audio/stream` SSE（宿主带 `lg-audio.exe` 时可用）；900 ms 内收不到帧自动放弃；
+   - 浏览器 loopback：用户在页面手势中点击「启用系统音频」后调用 `getDisplayMedia({ video: true, audio: true })` + `AnalyserNode`（`fftSize = 256` → 128 bins，16 ms 推送）；
+   - 两者都不可用时，垫片内置**合成频谱**持续驱动，壁纸不会停在静止帧。
+3. **属性与明暗**：`postProps(props)` 把壁纸 `project.json` 的属性值送进 `applyUserProperties`；`detectYuyuScheme()` / `resolveWallpaperScheme({ id, props, previewLum, previous })` 读取它自带的 `light|day|bright` 布尔开关（无该属性时用预览亮度 0.42/0.5 迟滞），`paneModeForScheme()` 让玻璃跟随画面明暗，`inkForScheme()` 取反得到墨色。`YUYU_WALLPAPER_ID` 常量即 `3747222633`。
+
+```js
+import { createWebWallpaperBridge, resolveWallpaperScheme } from "./src/client/we-audio.js";
+
+const bridge = createWebWallpaperBridge(iframe, {
+  baseUrl: "http://127.0.0.1:8787/wallpaper-engine",
+  onState: (s) => console.log("audio", s.state, s.detail)
+});
+bridge.postProps({ isLight: true });        // 壁纸自有属性
+const scheme = resolveWallpaperScheme({ id: "3747222633", props: { isLight: true } });
+await bridge.startAudio();                  // 从用户点击调用，可弹出系统音频授权
+```
+
+在线演示 `https://shuoweifu.github.io/dsh-wallpaper-engine/#/demo` 已按上述逻辑实现：网页壁纸选中后显示自有属性面板与「启用系统音频」按钮，未授权时使用合成谱。
+
 ## 目录结构
 
 ```text
@@ -42,6 +67,7 @@ src/
 │  ├─ wwgl-particle.js      粒子系统 CPU 模拟（sprite / spritetrail / rope 近似）
 │  ├─ wwgl-render.js        WebGL2 渲染、效果链、纹理、文本、相机与 MSAA
 │  ├─ wwgl-player.js        Player 生命周期、尺寸/质量调度、指针与音频钩子
+│  ├─ we-audio.js          音域回响音频桥（128 bins / getDisplayMedia / 属性与明暗方案）
 │  └─ we-client.js          宿主路由的轻量 fetch 客户端
 examples/
 └─ server.mjs               独立 Node 宿主示例（实现与 DSH webServer 相同的 register 契约）

@@ -1,6 +1,6 @@
 {
   "name": "dsh-wallpaper-engine",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Wallpaper engine core extracted from DSH-Theme-Engine: Steam / Wallpaper Engine library bridge, video / web / scene project handling, opaque-origin web wallpaper sandbox, WebWallGL scene package reader and WebGL2 renderer, media streaming, audio loopback and read-only elysia395 compatibility.",
   "type": "module",
   "license": "Apache-2.0",
@@ -21,7 +21,8 @@
     "./client/wwgl-particle": "./src/client/wwgl-particle.js",
     "./client/wwgl-render": "./src/client/wwgl-render.js",
     "./client/wwgl-player": "./src/client/wwgl-player.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client/we-audio": "./src/client/we-audio.js"
   },
   "files": [
     "src",
