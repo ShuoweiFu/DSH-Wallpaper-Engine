@@ -24,7 +24,7 @@ const dispose = registerWallpaperHost(ctx.webServer, { basePath: "/wallpaper-eng
 
 ```bash
 npm test        # 13 node:test unit tests
-npm run host    # standalone host: http://127.0.0.1:8787/wallpaper-engine/we
+npm run host    # standalone host: http://127.0.0.1:18787/wallpaper-engine/we
 ```
 
 ## Relationship with elysia395/dsh-wallpaper-engine
